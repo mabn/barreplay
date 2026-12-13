@@ -3625,8 +3625,38 @@ run dev` in `worker/` plus `pack -upload local`.)
   its leader's colour, named like the summary names it (`sideNames`: "Blue team",
   "Team N" when two would share a name — `sideColorName` is model.ts colorName
   repeated, and the two must agree), with its player count and summed OS; a
-  free-for-all, all sides of one, gets no side rows. Spectators are one line at
-  the foot, every name in its tooltip.
+  free-for-all, all sides of one, gets no side rows. Spectators are not listed
+  (Marcin: noise). The OS column is OS only before the game starts; from the
+  first sampled frame it is the player's STORED METAL (one number). Clicking a
+  side's name FOLDS the side (a letter-sized triangle; every side starts
+  open, `collapsedAllies`), the folded row carrying the side's totals.
+  Clicking a player's name WATCHES them (`setWatched`, one player at a time,
+  the row tinted in their colour): see the player orders layer below.
+- **"All metrics" (`renderTeamStats`, `metricsOpen`)**: under the three BAR
+  rows a switch, folded on every load, adds defence value (armed buildings,
+  head `defenceCost`), metal and energy stored, units on the map and metal
+  lost (destroyed events priced by head `metalCost`, own reclaims left out).
+  Build power and metal/energy produced are not recorded in a capture.
+- **PLAYER ORDERS LAYER (`app.js` watchView/drawWatchVeil/drawOrders,
+  `src/summary/orders.ts`)**: captures hold no selections or orders, so the
+  first watch downloads the game's demo through `/api/bar` and reads them with
+  demo.ts (`Demo.selectHistory` keeps each selection's units), via the summary
+  bundle (`loadPlayerOrders`, `ordersAt`). Everything the watched player does
+  NOT have selected is faded (a veil on the overlay with soft holes), and
+  their orders are drawn in Recoil's command colours for at most
+  ORDER_WINDOW_SEC = 10 s, ending earlier when inferable: a non-Shift order
+  replaces the queue, Stop clears it, a reached move/fight point drops what is
+  behind it, a gone target ends an attack/repair/reclaim of a unit, a unit of
+  the ordered def at the spot ends a build. Patrols and area orders last the
+  window. Layers popover: "Player orders". Tests: tests/orders.test.ts.
+- **Map input**: left or middle drag pans, one finger pans, two fingers
+  pinch-zoom (pointer events, `pointers`); the wheel zooms by its travel
+  (WHEEL_ZOOM per px, so a mouse notch is ~1.15x and a touchpad swipe is
+  gentle; Ctrl+wheel, a touchpad pinch, uses PINCH_ZOOM). No zoom readout.
+- **Hiding the right panel**: #sidehide in the clock row, #sideopen beside the
+  Layers button (`initSidePanel`, localStorage `barreplay.sidehidden`). On a
+  phone (style.css media query = app.js PHONE_MQ) the menu column goes, the
+  panel starts hidden and opens OVER the map as a drawer.
 - **Team statistics bar (`app.js` `renderTeamStats`, on the team card under
   the clock and above the player table, ruled off from it — these rows are
   about the two SIDES, the table about the players)**:
@@ -3713,10 +3743,11 @@ run dev` in `worker/` plus `pack -upload local`.)
   back to when it was said, and the box STICKS TO THE BOTTOM — scroll away and it stops
   following, scroll back down and it resumes (`chatStick`, re-evaluated from the box's own
   scroll event, which our own scrolling also fires and simply re-confirms, so no suppress
-  flag is needed). Its pills FILTER it (`chatIn`/`setChatFilter`): All, Allies (the team
-  channel) and Spec — everything SPECTATORS said, on any channel, since most of their talk
-  goes to everyone and the spectator channel alone would hide it; a pill appears only when
-  it keeps something. The map shows the same message as a BUBBLE over
+  flag is needed). The card also lists map MARKERS that carry text (`chatRows`; a click
+  seeks AND centres the map on the marker). Its pills are on/off switches
+  (`chatShown`/`setChatShown`, kept in localStorage): Players (on), Spec (off; everything
+  SPECTATORS said, on any channel — `chatBySpec`) and Markers (on); a pill appears only
+  when the replay has a row of its kind. The map shows the same message as a BUBBLE over
   its speaker, in team colour with black or white text picked by the colour's luminance
   (`textColorOn`), for `BUBBLE_LIFETIME` = 9 game-seconds — SCALED BY PLAYBACK SPEED,
   because that lifetime is game time but is read in wall time: at 16x it would be half a

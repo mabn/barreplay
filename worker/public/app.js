@@ -525,6 +525,7 @@ const own = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
 function headFromBrp(rec, at, icons) {
   const m = rec.meta || {};
   const unitDefs = {}, unitNames = {}, unitIcons = {}, footprints = {}, armyCost = {}, shieldDefs = {};
+  const defenceCost = {}, metalCost = {};
   for (const [id, d] of Object.entries(m.unitDefs || {})) {
     unitDefs[id] = d.name;
     // A shield's reach and full charge, as the capture's game build had them
@@ -544,6 +545,10 @@ function headFromBrp(rec, at, icons) {
     // Army value counts ARMED, MOBILE units (BAR's spectator HUD); the
     // commander half of that rule is defIsCom, applied where it is summed.
     if (d.weaponCount > 0 && d.speed > 0 && d.metalCost > 0) armyCost[id] = Math.round(d.metalCost);
+    // The team card's "All metrics": DEFENCES are the armed units that do not
+    // move, and metalCost prices anything lost.
+    if (d.weaponCount > 0 && !(d.speed > 0) && d.metalCost > 0) defenceCost[id] = Math.round(d.metalCost);
+    if (d.metalCost > 0) metalCost[id] = Math.round(d.metalCost);
   }
   // Teams from the roster, plus any team seen only in frames/events so
   // nothing renders colourless.
@@ -572,7 +577,7 @@ function headFromBrp(rec, at, icons) {
     startUnix: m.startUnix || null,
     sampleEvery: m.sampleEvery,
     bounds: rec.bounds || { minX: 0, maxX: 1024, minZ: 0, maxZ: 1024 },
-    teams, unitDefs, unitNames, unitIcons, footprints, armyCost, shieldDefs, players,
+    teams, unitDefs, unitNames, unitIcons, footprints, armyCost, defenceCost, metalCost, shieldDefs, players,
     frameCount: rec.frames || 0, chunks,
     keys: at.K ? { off: at.K.off, len: at.K.len } : { off: 0, len: 0 },
     extra: at.X || null,
@@ -2202,28 +2207,38 @@ function renderChat() {
   const box = document.getElementById('chat');
   const wrap = document.getElementById('chatwrap');
   if (!box || !wrap) return;
-  wrap.style.display = chatLines.length ? '' : 'none';
+  // The card lists chat AND the map markers that carry text — a marker's
+  // label is something a player said, just written on the map, and on the map
+  // it is gone after a minute. Unlabelled marks and drawings stay on the map.
+  chatRows = chatLines.concat(marks.map(m => m.c).filter(c => c.k === 'point' && c.t))
+    .sort((x, y) => x.f - y.f);
+  wrap.style.display = chatRows.length ? '' : 'none';
   box.innerHTML = '';
-  chatBuilt = chatLines.length > 0;
+  chatBuilt = chatRows.length > 0;
   chatCursor = -1;
   chatStick = true;
   if (!chatBuilt) return;
-  chatLines.forEach(c => {
+  chatRows.forEach(c => {
     const row = document.createElement('div');
     // Every row starts UNSENT, which the stylesheet hides; updateChat reveals
     // them as the playhead reaches them. That is why chatCursor starts at -1.
-    // Which filter keeps the row rides it as a class, which is all the chat
-    // card's filter needs (see setChatFilter).
-    row.className = 'chatrow future' + (chatIn(c, 'ally') ? ' ally' : '') + (chatIn(c, 'spec') ? ' byspec' : '');
-    const tag = CHAT_DEST_TAG[c.d];
+    // What kind of row it is rides it as a class, which is all the chat
+    // card's switches need (see setChatShown).
+    const marker = c.k === 'point';
+    row.className = 'chatrow future ' + (chatBySpec(c) ? 'byspec' : 'byplayer') + (marker ? ' marker' : '');
+    const tag = marker ? null : CHAT_DEST_TAG[c.d];
     row.innerHTML =
       `<span class="chattime">${escapeHtml(fmtTime(c.f / 30))}</span>` +
       (tag ? `<span class="chattag">${escapeHtml(tag)}</span>` : '') +
+      (marker ? '<svg class="pin" viewBox="0 0 10 14" aria-hidden="true"><path d="M5 13.5 C2 9 1 7.2 1 5 A4 4 0 0 1 9 5 C9 7.2 8 9 5 13.5 Z"/></svg>' : '') +
       `<b style="color:${escapeHtml(commColor(c.p))}">${escapeHtml(commName(c))}</b> ` +
       `<span>${escapeHtml(c.t)}</span>`;
-    row.title = 'Jump to ' + fmtTime(c.f / 30);
+    // A chat line goes back to when it was said; a marker also brings the
+    // map to where it was placed.
+    row.title = marker ? 'Show the marker on the map' : 'Jump to ' + fmtTime(c.f / 30);
     row.addEventListener('click', () => {
       if (data.sampleEvery > 0) go(Math.round(c.f / data.sampleEvery));
+      if (marker) panTo(c.x, c.z);
     });
     box.appendChild(row);
   });
@@ -2234,53 +2249,99 @@ function renderChat() {
   };
 }
 
-// CHAT_FILTERS: the chat card's pills. "All" is every message the capture
-// holds rather than the public channel alone — the box is the transcript, and
-// the other two narrow it to the teams' own channels or to the spectators'
-// talk. Only filters that keep something get a pill, and there are no pills at
-// all when there is nothing to narrow.
-const CHAT_FILTERS = [['all', 'All'], ['ally', 'Allies'], ['spec', 'Spec']];
-let chatFilter = 'all'; // kept across replays while it still applies
+// CHAT_SWITCHES: the chat card's on/off pills. Players' talk and the markers
+// start on; the spectators' talk starts off — it is mostly the audience
+// chatting among itself, and a reader asks for it when they want it. Each pill
+// is offered only when this replay has a row of its kind. The choice is kept
+// in localStorage, so it carries to the next replay.
+const CHAT_SWITCHES = [['players', 'Players'], ['spec', 'Spec'], ['markers', 'Markers']];
+const CHAT_SHOWN_KEY = 'barreplay.chatshown';
+const chatShown = { players: true, spec: false, markers: true };
+let chatRows = [];         // what the chat card lists: chat + labelled markers
 
-// chatIn says whether a filter keeps a message. "Allies" is the team channel;
-// "Spec" is what the SPECTATORS said, on any channel — most of their talk goes
-// to everyone, and a filter showing only their own channel would hide it.
-function chatIn(c, k) {
-  if (k === 'ally') return c.d === 'ally';
-  if (k === 'spec') return c.d === 'spec' || commTeamOf.get(c.p) === -1;
-  return true;
+// chatBySpec: said (or marked) by a spectator, or on the spectators' channel.
+function chatBySpec(c) {
+  return c.d === 'spec' || commTeamOf.get(c.p) === -1;
+}
+
+function initChatFilter() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CHAT_SHOWN_KEY) || 'null');
+    if (saved) for (const [k] of CHAT_SWITCHES) if (typeof saved[k] === 'boolean') chatShown[k] = saved[k];
+  } catch { /* a corrupt or blocked store keeps the defaults */ }
 }
 
 function renderChatFilter() {
   const box = document.getElementById('chatfilter');
-  const offered = CHAT_FILTERS.filter(([k]) => k === 'all' || chatLines.some(c => chatIn(c, k)));
-  if (!offered.some(([k]) => k === chatFilter)) chatFilter = 'all';
+  const has = {
+    players: chatRows.some(c => c.k === 'chat' && !chatBySpec(c)),
+    spec: chatRows.some(c => chatBySpec(c)),
+    markers: chatRows.some(c => c.k === 'point'),
+  };
   box.innerHTML = '';
-  if (offered.length > 1) {
-    for (const [k, label] of offered) {
+  // One kind of row has nothing to switch between.
+  if (CHAT_SWITCHES.filter(([k]) => has[k]).length > 1) {
+    for (const [k, label] of CHAT_SWITCHES) {
+      if (!has[k]) continue;
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = label;
       b.dataset.f = k;
-      b.onclick = () => setChatFilter(k);
+      b.onclick = () => setChatShown(k, !chatShown[k]);
       box.appendChild(b);
     }
   }
-  setChatFilter(chatFilter);
+  applyChatShown();
 }
 
-// setChatFilter applies a filter (a class on the box; the stylesheet hides the
-// rows it drops) and parks the box at the bottom again, since the rows it was
-// scrolled among may be gone.
-function setChatFilter(k) {
-  chatFilter = k;
+function setChatShown(k, on) {
+  chatShown[k] = on;
+  try { localStorage.setItem(CHAT_SHOWN_KEY, JSON.stringify(chatShown)); } catch { /* not kept */ }
+  applyChatShown();
+}
+
+// applyChatShown hides the switched-off kinds (classes on the box; the
+// stylesheet does the hiding) and parks the box at the bottom again, since the
+// rows it was scrolled among may be gone.
+function applyChatShown() {
   const box = document.getElementById('chat');
-  box.className = k === 'all' ? '' : 'only-' + k;
+  box.className = CHAT_SWITCHES.filter(([k]) => !chatShown[k]).map(([k]) => 'no-' + k).join(' ');
   for (const b of document.getElementById('chatfilter').children) {
-    b.classList.toggle('on', b.dataset.f === k);
+    const on = chatShown[b.dataset.f];
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
   }
   chatStick = true;
   box.scrollTop = box.scrollHeight;
+}
+
+// initSidePanel wires the right panel's hide button and the map's button that
+// brings it back. The choice is kept in localStorage. A phone held sideways
+// (PHONE_MQ) starts with the panel hidden whatever was kept: there the map is
+// the screen, and the panel opens over it as a drawer (style.css).
+const SIDE_HIDDEN_KEY = 'barreplay.sidehidden';
+const PHONE_MQ = '(max-height: 500px) and (orientation: landscape), (max-width: 700px)';
+function initSidePanel() {
+  const set = (hidden, keep) => {
+    document.body.classList.toggle('side-hidden', hidden);
+    if (keep) { try { localStorage.setItem(SIDE_HIDDEN_KEY, hidden ? '1' : ''); } catch { /* not kept */ } }
+    resize();
+    scheduleDraw();
+  };
+  let kept = false;
+  try { kept = localStorage.getItem(SIDE_HIDDEN_KEY) === '1'; } catch { /* default */ }
+  const phone = window.matchMedia && window.matchMedia(PHONE_MQ).matches;
+  document.body.classList.toggle('side-hidden', kept || phone);
+  // On a phone the choice is not kept: the drawer is a glance, not a layout.
+  document.getElementById('sidehide').onclick = () => set(true, !phone);
+  document.getElementById('sideopen').onclick = () => set(false, !phone);
+}
+
+// panTo centres the map on a world point at the current zoom.
+function panTo(x, z) {
+  center.x = x;
+  center.z = z;
+  scheduleDraw();
 }
 
 // updateChat reveals the rows the playhead has now reached and keeps the box
@@ -2289,7 +2350,7 @@ function setChatFilter(k) {
 function updateChat(f) {
   if (!chatBuilt) return;
   let cursor = -1;
-  for (let i = 0; i < chatLines.length && chatLines[i].f <= f; i++) cursor = i;
+  for (let i = 0; i < chatRows.length && chatRows[i].f <= f; i++) cursor = i;
   if (cursor === chatCursor) return;
   const box = document.getElementById('chat');
   const rows = box.children;
@@ -2357,14 +2418,6 @@ function fitView() {
   if (!isFinite(scale) || scale <= 0) scale = 0.1;
 }
 
-// Show the current zoom (screen px per world elmo) so it can be referred to.
-function updateZoomLabel() {
-  const el = document.getElementById('zoomlabel');
-  if (!el) return;
-  const z = scale >= 1 ? scale.toFixed(2) : scale.toPrecision(2);
-  el.textContent = `zoom ${z} px/elmo`;
-}
-
 // ---- drawing --------------------------------------------------------------
 // With the WebGL icon renderer active, the 2D canvas only carries the BASE
 // layer (map, grid, footprints, loading-fallback dots) — static between
@@ -2377,7 +2430,6 @@ let lastBaseKey = '';
 let colorGen = 0; // bumped when team colours change (baseKey ingredient)
 
 function draw() {
-  updateZoomLabel();
   const fr = data && dispIdx >= 0 ? data.frames[dispIdx] : null;
   const u = fr ? fr.u : null;
   if (clip && clip.focus.follow && u) followClipUnit(u, clip.focus.follow);
@@ -2672,6 +2724,173 @@ function drawReclaimLines(u, simFrame) {
   octx.stroke();
 }
 
+// ---- the watched player: their selection and orders ----------------------
+// Clicking a player's name in the table WATCHES them (one player at a time):
+// their row is tinted, everything they do NOT have selected is faded, and
+// the orders they gave in the last 10 seconds are drawn in the engine's own
+// command colours. Captures record neither, so the first watch downloads the
+// game's demo and reads both out of it (src/summary/orders.ts, through the
+// summary bundle, which is where the demo reader lives). Orders end early
+// where the frame shows they are over; the rules are in orders.ts ordersAt.
+let watchedPlayer = null; // a player id, or null
+let showOrders = true;    // the Layers popover's "Player orders" switch
+// orders: the demo's selections and orders by player once read, for the
+// replay `gameId`; state is 'loading', 'ready' or 'failed'.
+let orders = null;        // {gameId, state, byPlayer, lib}
+const WATCH_VEIL = 'rgba(8, 4, 6, 0.68)';
+const WATCH_HOLE_PX = 16;  // radius kept clear round each selected unit
+
+function setWatched(id) {
+  watchedPlayer = id;
+  if (id !== null) loadOrders();
+  renderPlayers();
+  scheduleDraw();
+}
+
+async function loadOrders() {
+  if (!data || !data.gameId || (orders && orders.gameId === data.gameId)) return;
+  const gameId = data.gameId;
+  orders = { gameId, state: 'loading', byPlayer: null, lib: null };
+  try {
+    const url = window.__SUMMARY_JS__;
+    if (typeof url !== 'string' || !url.startsWith('/')) throw new Error('no summary bundle');
+    summaryModule = summaryModule || import(url);
+    const lib = await summaryModule;
+    const byPlayer = await lib.loadPlayerOrders(MAP_API, gameId);
+    if (!orders || orders.gameId !== gameId) return; // another replay since
+    Object.assign(orders, { state: 'ready', byPlayer, lib });
+  } catch (err) {
+    console.warn('player orders unavailable:', err);
+    if (orders && orders.gameId === gameId) orders.state = 'failed';
+  }
+  renderPlayers();
+  scheduleDraw();
+}
+
+// watchView asks orders.ts what to draw at this moment, answering its
+// questions about the map from the frame `u`. Null when nothing is watched,
+// the layer is off or the demo is not read yet.
+function watchView(u, simFrame) {
+  if (watchedPlayer === null || !showOrders || !u || !orders || orders.state !== 'ready') return null;
+  const at = new Map();
+  for (let i = 0; i < u.length; i += STRIDE) at.set(u[i + F.ID], i);
+  let byDef = null;
+  const world = {
+    pos: (id) => {
+      const i = at.get(id);
+      if (i === undefined) return null;
+      const p = interpPos(u, i);
+      return [p[0], p[1]];
+    },
+    builtAt: (def, x, z, reach) => {
+      if (!byDef) {
+        byDef = new Map();
+        for (let i = 0; i < u.length; i += STRIDE) {
+          const d = u[i + F.DEF];
+          if (!byDef.has(d)) byDef.set(d, []);
+          byDef.get(d).push(i);
+        }
+      }
+      for (const i of byDef.get(def) || []) {
+        if (Math.hypot(u[i + F.X] - x, u[i + F.Z] - z) <= reach) return true;
+      }
+      return false;
+    },
+  };
+  const view = orders.lib.ordersAt(orders.byPlayer.get(watchedPlayer), simFrame, world);
+  view.world = world;
+  return view;
+}
+
+// drawWatchVeil fades the whole map except round the selected units. It is
+// the first thing on the overlay, so marks, bubbles and orders sit over it.
+function drawWatchVeil(view) {
+  if (!view.selected.length) return;
+  octx.save();
+  octx.fillStyle = WATCH_VEIL;
+  octx.fillRect(0, 0, viewW, viewH);
+  octx.globalCompositeOperation = 'destination-out';
+  for (const id of view.selected) {
+    const p = view.world.pos(id);
+    const [x, y] = w2s(p[0], p[1]);
+    if (x < -WATCH_HOLE_PX || y < -WATCH_HOLE_PX || x > viewW + WATCH_HOLE_PX || y > viewH + WATCH_HOLE_PX) continue;
+    const g = octx.createRadialGradient(x, y, WATCH_HOLE_PX * 0.55, x, y, WATCH_HOLE_PX);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    octx.fillStyle = g;
+    octx.beginPath();
+    octx.arc(x, y, WATCH_HOLE_PX, 0, Math.PI * 2);
+    octx.fill();
+  }
+  octx.restore();
+}
+
+// drawOrders draws each unit's standing orders as the engine draws a
+// command queue: a line from the unit through every order in turn, a dot at
+// each point, a ring for an area, the outline of a building for a build order
+// and a ring round a unit that is the target. An order shared by many units
+// gets its marker once.
+function drawOrders(view, simFrame) {
+  const lib = orders.lib;
+  const marked = new Set();
+  octx.save();
+  octx.lineWidth = 1.4;
+  octx.lineJoin = 'round';
+  for (const uo of view.units) {
+    let [px, py] = w2s(uo.x, uo.z);
+    for (const o of uo.orders) {
+      const a = lib.orderAlpha(o.f, simFrame);
+      if (a <= 0) continue;
+      let tx, tz;
+      if (o.target !== undefined) {
+        const p = view.world.pos(o.target);
+        if (!p) continue; // a feature: nowhere to point at
+        [tx, tz] = p;
+      } else { tx = o.x; tz = o.z; }
+      const [qx, qy] = w2s(tx, tz);
+      octx.globalAlpha = a * 0.85;
+      octx.strokeStyle = octx.fillStyle = lib.ORDER_COLORS[o.kind] || '#ffffff';
+      octx.beginPath();
+      octx.moveTo(px, py);
+      octx.lineTo(qx, qy);
+      octx.stroke();
+      if (!marked.has(o)) {
+        marked.add(o);
+        octx.globalAlpha = a;
+        drawOrderMarker(o, qx, qy);
+      }
+      px = qx; py = qy;
+    }
+  }
+  octx.restore();
+}
+
+function drawOrderMarker(o, x, y) {
+  if (o.kind === 'build') {
+    const fp = data.footprints && data.footprints[data.unitDefs[o.def]];
+    let w = fp ? fp.w : 32, h = fp ? fp.h : 32;
+    if (o.facing === 1 || o.facing === 3) [w, h] = [h, w];
+    octx.setLineDash([4, 3]);
+    octx.strokeRect(x - w * scale / 2, y - h * scale / 2, w * scale, h * scale);
+    octx.setLineDash([]);
+    return;
+  }
+  if (o.r) {
+    octx.beginPath();
+    octx.arc(x, y, o.r * scale, 0, Math.PI * 2);
+    octx.stroke();
+    return;
+  }
+  octx.beginPath();
+  if (o.target !== undefined) {
+    octx.arc(x, y, 9, 0, Math.PI * 2);
+    octx.stroke();
+  } else {
+    octx.arc(x, y, 3, 0, Math.PI * 2);
+    octx.fill();
+  }
+}
+
 function drawOverlay(u) {
   if (!octx) return;
   octx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -2685,6 +2904,8 @@ function drawOverlay(u) {
   // once per SECOND of game time (the sampling rate) instead of per rendered
   // frame, which at 1x is a visible stutter rather than a fade.
   const simFrame = frameNumAt(idx) + renderFrac * ((data && data.sampleEvery) || 30);
+  const watch = watchView(u, simFrame);
+  if (watch) drawWatchVeil(watch);
   if (marks.length) drawMarks(simFrame);
   if (clip && clip.focus.path) drawClipPath(clip.focus.path, simFrame);
   if (!u) { drawEffects(octx, simFrame, null); return; }
@@ -2738,6 +2959,7 @@ function drawOverlay(u) {
 
   if (showBuildLines && reclaims.length) drawReclaimLines(u, simFrame);
   drawEffects(octx, simFrame, u); // over the ground and its lines, under the bars
+  if (watch) drawOrders(watch, simFrame);
 
   if (anyBar || anyHealth) {
     for (let i = 0; i < u.length; i += STRIDE) {
@@ -4131,6 +4353,76 @@ function tsArmyValue(fr, sides) {
   return out;
 }
 
+// tsDefenceValue is tsArmyValue for DEFENCES: the metal in armed units that
+// do not move. Null on a head without the table (an older replay's .brw).
+function tsDefenceValue(fr, sides) {
+  const cost = data.defenceCost;
+  if (!cost || !fr || !fr.u) return null;
+  const teamSide = tsTeamSide(sides);
+  const out = [0, 0];
+  const u = fr.u;
+  for (let i = 0; i < u.length; i += STRIDE) {
+    const side = teamSide.get(u[i + F.TEAM]);
+    if (side === undefined) continue;
+    const c = cost[u[i + F.DEF]];
+    if (c) out[side] += c * Math.min(1, u[i + F.BUILD] / BUILD_DONE);
+  }
+  return out;
+}
+
+// tsUnitCount counts what each side has on the map in this frame.
+function tsUnitCount(fr, sides) {
+  if (!fr || !fr.u) return null;
+  const teamSide = tsTeamSide(sides);
+  const out = [0, 0];
+  for (let i = 0; i < fr.u.length; i += STRIDE) {
+    const side = teamSide.get(fr.u[i + F.TEAM]);
+    if (side !== undefined) out[side]++;
+  }
+  return out;
+}
+
+// tsMetalLost is the metal in each side's units destroyed up to simFrame —
+// anything that died, except what its own side reclaimed. A cancelled build
+// counts its whole price: the event does not say how far it got.
+function tsMetalLost(simFrame, sides) {
+  const cost = data.metalCost;
+  if (!cost || simFrame < 0) return null;
+  const teamSide = tsTeamSide(sides);
+  const out = [0, 0];
+  for (const e of data.events || []) {
+    if (e.f > simFrame) break;
+    if (e.k !== 'destroyed') continue;
+    if (e.cause && e.cause.weapon === WEAPON_RECLAIMED && teamSide.get(e.cause.team) === teamSide.get(e.team)) continue;
+    const side = teamSide.get(e.team);
+    if (side !== undefined) out[side] += cost[e.def] || 0;
+  }
+  return out;
+}
+
+function tsTeamSide(sides) {
+  const m = new Map();
+  sides.forEach((s, i) => { for (const t of s.teams) m.set(t, i); });
+  return m;
+}
+
+// tsStored sums one stock column (R.METAL, R.ENERGY) over each side's teams.
+function tsStored(simFrame, sides, col) {
+  const r = resByFrame && resByFrame.get(simFrame);
+  if (!r) return null;
+  const out = [0, 0];
+  for (let i = 0; i < r.length; i += RSTRIDE) {
+    const t = r[i + R.TEAM];
+    sides.forEach((s, k) => { if (s.teams.has(t)) out[k] += r[i + col]; });
+  }
+  return out;
+}
+
+// metricsOpen: whether the team card shows "All metrics" or the three BAR
+// shows. It starts folded on every page load — the three are what the card is
+// read for, the rest is there when asked.
+let metricsOpen = false;
+
 // renderTeamStats draws the bar, and hides it when this replay has no two sides
 // to compare or when not one of the three metrics can be read yet.
 function renderTeamStats(fr, playing) {
@@ -4142,16 +4434,28 @@ function renderTeamStats(fr, playing) {
   const inc = col => [tsIncomeAvg(f, sides[0], col), tsIncomeAvg(f, sides[1], col)];
   const m = inc(R.MINC), e = inc(R.EINC);
   const av = tsArmyValue(fr, sides);
-  const rows = [
+  const pair = v => v ? v : [null, null];
+  const main = [
     // Income is per game-second already (the capture stores the engine's own
     // per-second figure), so these are the numbers BAR's M/s and E/s show —
     // averaged over the last TS_AVG_SEC seconds, which is the only place this
     // row departs from the widget.
     ['M/s', m[0], m[1], `metal income per second, averaged over ${TS_AVG_SEC}s`],
     ['E/s', e[0], e[1], `energy income per second, averaged over ${TS_AVG_SEC}s`],
-    ['AV', av && av[0], av && av[1], 'army value: metal in armed mobile units'],
-  ].filter(r => r[1] !== null && r[1] !== undefined && r[2] !== null && r[2] !== undefined);
-  if (!rows.length) { root.style.display = 'none'; root.innerHTML = ''; return; }
+    ['AV', ...pair(av), 'army value: metal in armed mobile units'],
+  ];
+  // The rest of what a capture can answer. Build power and the metal/energy
+  // ever produced are BAR rows this cannot fill: the capture records neither.
+  const more = metricsOpen ? [
+    ['DV', ...pair(tsDefenceValue(fr, sides)), 'defence value: metal in armed buildings'],
+    ['MS', ...pair(tsStored(f, sides, R.METAL)), 'metal in storage'],
+    ['ES', ...pair(tsStored(f, sides, R.ENERGY)), 'energy in storage'],
+    ['U', ...pair(tsUnitCount(fr, sides)), 'units on the map'],
+    ['ML', ...pair(tsMetalLost(f, sides)), 'metal lost: units destroyed so far (own reclaims left out)'],
+  ] : [];
+  const ok = r => r[1] !== null && r[1] !== undefined && r[2] !== null && r[2] !== undefined;
+  const rows = main.filter(ok).concat(more.filter(ok));
+  if (!main.some(ok)) { root.style.display = 'none'; root.innerHTML = ''; return; }
 
   root.innerHTML = rows.map(([label, a, b, tip]) => {
     // The two bars share whatever the knobs leave, split in proportion to the
@@ -4175,7 +4479,7 @@ function renderTeamStats(fr, playing) {
     // belong to either end. A dead heat has no leader to name and takes the
     // neutral knob instead, which is what BAR does with it too.
     const leadColor = a === b ? TS_TIE_KNOB : (a > b ? sides[0].color : sides[1].color);
-    return `<div class="tsrow" title="${escapeHtml(tip + ' \u2014 ' + label)}">` +
+    return `<div class="tsrow" title="${escapeHtml(tip + ' — ' + label)}">` +
       `<span class="tslabel">${escapeHtml(label)}</span>` +
       '<span class="tsbar">' +
       knob(sides[0].color, fmtStat(a)) +
@@ -4184,7 +4488,11 @@ function renderTeamStats(fr, playing) {
       bar(1, 1 - fa) +
       knob(sides[1].color, fmtStat(b)) +
       '</span></div>';
-  }).join('');
+  }).join('') +
+    `<button type="button" class="tsmore" aria-expanded="${metricsOpen}">` +
+    '<svg class="tri" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 2.5 H8.5 L5 8 Z"/></svg>' +
+    `${metricsOpen ? 'Fewer metrics' : 'All metrics'}</button>`;
+  root.querySelector('.tsmore').onclick = () => { metricsOpen = !metricsOpen; renderTeamStats(fr, playing); };
   root.style.display = '';
 }
 
@@ -4239,20 +4547,30 @@ function renderReplayTitle() {
   el.title = data.gameId ? 'Game ' + data.gameId : '';
 }
 
-// SPEC_NAMES_SHOWN: spectators named on the card's last line before "+N"
-// stands for the rest (all of them are in its tooltip). A big game has a
-// dozen or more, and the line is a footnote to the players above it.
-const SPEC_NAMES_SHOWN = 3;
+// collapsedAllies: the sides whose players are folded under their side row
+// (a click on the side's name toggles it; every side starts open). Kept per
+// page, not per replay: a reader who folded the side they are not watching
+// wants it folded on the next replay too.
+const collapsedAllies = new Set();
 
 // The player table: every player of the game in ONE table, side after side,
 // under one header row — PLAYER, OS, METAL, ENERGY — so each column lines up
 // down the whole game rather than within a side; that alignment is the point
 // of putting both sides in one panel. Each side opens with a row of its own in
-// its leader's colour (name, players, summed OS), and each player row carries
-// its team colour as an edge. Within a side, players sort by skill. Economy
-// comes from the current frame's per-team resources (a player controls one
-// team). Spectators are one line at the foot. Player-leaving isn't tracked
-// yet, so everyone shows for the whole replay.
+// its leader's colour (name, players, summed OS); clicking its name folds the
+// side's players away and the row carries the side's totals instead. Within a
+// side, players sort by skill. Economy comes from the current frame's per-team
+// resources (a player controls one team).
+//
+// The OS column is OS only until the game starts. From the first sampled frame
+// on it is the player's STORED METAL — one number, the metal sitting unspent,
+// which is what players asked to see (banking is a mistake worth spotting) and
+// OS is fixed for the whole game anyway; it stays in the name's tooltip.
+//
+// Clicking a player's name WATCHES them (setWatched): one player at a time, the
+// row tinted in their colour, their selection and orders drawn on the map.
+// The clicks are delegated from #players (initPlayerTable), since the table is
+// rebuilt on every frame change.
 function renderPlayers() {
   const root = document.getElementById('players');
   root.innerHTML = '';
@@ -4263,12 +4581,15 @@ function renderPlayers() {
   // The comparison rows sit above this table and describe the same two
   // groups, so they are rendered from the same roster and the same frame.
   renderTeamStats(fr, playing);
-  if (!players.length) {
+  if (!playing.length) {
     root.innerHTML = '<div class="hint">no player roster in this capture</div>';
     return;
   }
   const allyOf = {};
   (data.teams || []).forEach(t => { allyOf[t.team] = t.ally; });
+  // Stored metal from the first sampled frame of the game; OS before it, and
+  // whenever this frame has no economy reading to show.
+  const stored = !!fr && fr.f > 0 && playing.some(p => res[p.team]);
 
   // The meters scale among the rows that exist, so the peak is taken over
   // exactly the teams below and no others (see incomePeaks: the records also
@@ -4292,16 +4613,16 @@ function renderPlayers() {
   const colors = groups.map(g => teamColor[Math.min(...g.players.map(p => p.team))] || '#c7d0d9');
   const names = sideNames(colors);
 
-  if (playing.length) {
-    const head = document.createElement('div');
-    head.className = 'pcols';
-    // The same two halves as a player row (.phead, .pres), so every header
-    // sits over its column whatever the widths turn out to be.
-    const res = 'title="Income per second; hover a player for stock against storage"';
-    head.innerHTML = '<div class="phead"><span class="pcname">Player</span><span class="os">OS</span></div>' +
-      `<div class="pres"><span class="pcres" ${res}>Metal</span><span class="pcres" ${res}>Energy</span></div>`;
-    root.appendChild(head);
-  }
+  const head = document.createElement('div');
+  head.className = 'pcols';
+  // The same two halves as a player row (.phead, .pres), so every header
+  // sits over its column whatever the widths turn out to be.
+  const resTip = 'title="Income per second; hover a player for stock against storage"';
+  head.innerHTML = '<div class="phead"><span class="pcname">Player</span>' +
+    (stored ? '<span class="os" title="Metal in storage">Stored</span>' : '<span class="os" title="OpenSkill">OS</span>') +
+    `</div><div class="pres"><span class="pcres" ${resTip}>Metal</span><span class="pcres" ${resTip}>Energy</span></div>`;
+  root.appendChild(head);
+
   // A free-for-all is sides of one, where a side's row would only repeat its
   // player's; the side rows appear when some side is a team.
   const sideRows = groups.some(g => g.players.length > 1);
@@ -4309,46 +4630,59 @@ function renderPlayers() {
     const group = document.createElement('div');
     group.className = 'pgroup';
     root.appendChild(group);
-    for (const p of g.players) group.appendChild(playerRow(p, res[p.team], peaks));
+    const folded = sideRows && collapsedAllies.has(g.ally);
+    if (!folded) for (const p of g.players) group.appendChild(playerRow(p, res[p.team], peaks, stored));
     if (!sideRows) return;
-    const os = g.players.reduce((sum, p) => sum + (p.skill || 0), 0);
+    const sum = key => g.players.reduce((s, p) => s + ((res[p.team] || {})[key] || 0), 0);
+    const os = g.players.reduce((s, p) => s + (p.skill || 0), 0);
+    const osCell = stored
+      ? `<span class="os" title="Metal the side has in storage">${fmtNum(sum('metal'))}</span>`
+      : `<span class="os" title="Summed OpenSkill">${os ? os.toFixed(1) : ''}</span>`;
+    // Folded, the row stands for its players, so it carries their summed
+    // income where their meters were.
+    const inc = v => `<span class="pcres">${(v >= 0 ? '+' : '') + fmtNum(v)}/s</span>`;
     const side = document.createElement('div');
-    side.className = 'pside';
+    side.className = 'pside' + (folded ? ' folded' : '');
     side.style.setProperty('--c', colors[i]);
     side.innerHTML =
-      `<div class="phead"><span class="pcname">${escapeHtml(names[i])}` +
-      `<span class="pcount">${g.players.length}</span></span>` +
-      `<span class="os" title="Summed OpenSkill">${os ? os.toFixed(1) : ''}</span></div>` +
-      '<div class="pres"><span class="pcres"></span><span class="pcres"></span></div>';
+      `<div class="phead"><button type="button" class="pcname sidetoggle" data-ally="${g.ally}" ` +
+      `aria-expanded="${!folded}" title="${folded ? 'Show' : 'Hide'} this side's players">` +
+      '<svg class="tri" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 2.5 H8.5 L5 8 Z"/></svg>' +
+      `${escapeHtml(names[i])}<span class="pcount">${g.players.length}</span></button>${osCell}</div>` +
+      '<div class="pres">' +
+      (folded && stored ? `${inc(sum('mInc')).replace('pcres', 'pcres metal')}${inc(sum('eInc')).replace('pcres', 'pcres energy')}`
+        : '<span class="pcres"></span><span class="pcres"></span>') +
+      '</div>';
     group.prepend(side);
   });
-
-  const specs = players.filter(p => p.spec);
-  if (specs.length) {
-    const line = document.createElement('div');
-    line.className = 'specs hint';
-    const shown = specs.slice(0, SPEC_NAMES_SHOWN).map(s => escapeHtml(s.name)).join(', ');
-    const more = specs.length - SPEC_NAMES_SHOWN;
-    line.innerHTML = `${specs.length} spectator${specs.length === 1 ? '' : 's'} · ${shown}` +
-      (more > 0 ? ` <b>+${more}</b>` : '');
-    line.title = specs.map(s => s.name).join(', ');
-    root.appendChild(line);
-  }
 }
 
-function playerRow(p, r, peaks) {
+function playerRow(p, r, peaks, stored) {
   const row = document.createElement('div');
-  row.className = 'prow';
+  const watched = watchedPlayer === p.id;
+  row.className = 'prow' + (watched ? ' watched' : '');
   const color = teamColor[p.team] || '#c7d0d9';
   row.style.setProperty('--c', color);
   const rank = rankBadge(p);
   const flag = `<span class="flag">${flagEmoji(p.country)}</span>`;
-  const os = `<span class="os">${p.skill ? p.skill.toFixed(1) : ''}</span>`;
+  const os = stored && r
+    ? `<span class="os stored" title="Metal in storage: ${fmtNum(r.metal)} of ${fmtNum(r.mStore)}">${fmtNum(r.metal)}</span>`
+    : `<span class="os">${p.skill ? p.skill.toFixed(1) : ''}</span>`;
+  const state = watched && orders ? orders.state : '';
+  const tip = p.name + (p.skill ? ` · OS ${p.skill.toFixed(1)}` : '') +
+    (!watched ? ' · click to watch their selection and orders'
+      : state === 'loading' ? ' · reading their orders from the demo…'
+      : state === 'failed' ? ' · their orders could not be read (no demo for this game)'
+      : ' · click to stop watching');
+  if (state) row.classList.add('orders-' + state);
   let html =
     `<div class="phead">${rank}${flag}` +
     // Two meters on one line leave the name ~80px, so it ellipsizes often —
     // the title keeps the full name reachable.
-    `<span class="pname" title="${escapeHtml(p.name)}" style="color:${color}">${escapeHtml(p.name)}</span>${os}</div>`;
+    `<button type="button" class="pname" data-player="${p.id}" aria-pressed="${watched}" ` +
+    `title="${escapeHtml(tip)}" style="color:${color}">` +
+    `<svg class="eye" viewBox="0 0 16 10" aria-hidden="true"><path d="M1 5 C4 0.5 12 0.5 15 5 C12 9.5 4 9.5 1 5 Z"/><circle cx="8" cy="5" r="2.2"/></svg>` +
+    `${escapeHtml(p.name)}</button>${os}</div>`;
   if (r) {
     html += '<div class="pres">' +
       resRow('metal', r.metal, r.mStore, r.mInc, peaks.m) +
@@ -4357,6 +4691,25 @@ function playerRow(p, r, peaks) {
   }
   row.innerHTML = html;
   return row;
+}
+
+// initPlayerTable wires the table's two clicks once: a side's name folds it,
+// a player's name watches them.
+function initPlayerTable() {
+  document.getElementById('players').addEventListener('click', e => {
+    const side = e.target.closest('.sidetoggle');
+    if (side) {
+      const ally = Number(side.dataset.ally);
+      if (collapsedAllies.has(ally)) collapsedAllies.delete(ally); else collapsedAllies.add(ally);
+      renderPlayers();
+      return;
+    }
+    const name = e.target.closest('.pname[data-player]');
+    if (name) {
+      const id = Number(name.dataset.player);
+      setWatched(watchedPlayer === id ? null : id);
+    }
+  });
 }
 
 // One resource line, holding BOTH readings of a resource in one slot: by default
@@ -4560,41 +4913,107 @@ function setPlayButton(playing) {
 }
 
 // ---- input ----------------------------------------------------------------
-cv.addEventListener('mousemove', e => {
+// Panning is a drag with the LEFT or MIDDLE mouse button, or one finger on a
+// touch screen. Zooming is the wheel — which on a touchpad is a two-finger
+// swipe, and Ctrl+wheel is the touchpad's pinch — or two fingers pinching on
+// a touch screen, which also pan with their midpoint. Pointer events carry
+// mouse, pen and touch alike; `pointers` holds the ones down on the map.
+const pointers = new Map(); // pointerId -> {x, y} in canvas px
+let pinch = null;           // {d, wx, wz, scale}: the two-finger gesture's start
+
+function canvasXY(e) {
   const r = cv.getBoundingClientRect();
-  mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
-  if (drag) {
-    center.x = drag.wx - (e.clientX - drag.cx) / scale;
-    center.z = drag.wz - (e.clientY - drag.cy) / scale;
-    draw();
-  } else {
-    updateTooltip();
-  }
-});
-cv.addEventListener('mouseleave', () => { mouse = null; updateTooltip(); });
-cv.addEventListener('mousedown', e => {
-  if (e.button !== 1) return; // middle button pans
-  e.preventDefault();         // suppress the browser's middle-click autoscroll
-  drag = { cx: e.clientX, cy: e.clientY, wx: center.x, wz: center.z };
-  cv.style.cursor = 'grabbing';
-});
-// Middle-click also fires auxclick; swallow it so nothing else reacts.
-cv.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
-window.addEventListener('mouseup', () => {
-  if (!drag) return;
-  drag = null;
-  cv.style.cursor = '';
-  updateTooltip();
-});
-cv.addEventListener('wheel', e => {
-  e.preventDefault();
-  const r = cv.getBoundingClientRect();
-  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+// zoomAt scales the view by `factor` keeping the world point under (mx, my)
+// where it is.
+function zoomAt(mx, my, factor) {
   const [wx, wz] = s2w(mx, my);
-  scale = Math.max(0.01, Math.min(40, scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  scale = Math.max(0.01, Math.min(40, scale * factor));
   center.x = wx - (mx - viewW / 2) / scale;
   center.z = wz - (my - viewH / 2) / scale;
   draw();
+}
+
+// startDrag (re)anchors a one-pointer pan at a canvas point.
+function startDrag(p) {
+  drag = { cx: p.x, cy: p.y, wx: center.x, wz: center.z };
+  cv.style.cursor = 'grabbing';
+}
+
+function startPinch() {
+  const [a, b] = [...pointers.values()];
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  const [wx, wz] = s2w(mx, my);
+  pinch = { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), wx, wz, scale };
+  drag = null;
+}
+
+cv.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+  e.preventDefault(); // no text selection, no middle-click autoscroll
+  cv.setPointerCapture(e.pointerId);
+  const p = canvasXY(e);
+  pointers.set(e.pointerId, p);
+  if (pointers.size === 1) startDrag(p);
+  else if (pointers.size === 2) startPinch();
+});
+cv.addEventListener('pointermove', e => {
+  const p = canvasXY(e);
+  if (e.pointerType === 'mouse') mouse = p;
+  if (!pointers.has(e.pointerId)) { updateTooltip(); return; }
+  pointers.set(e.pointerId, p);
+  if (pinch && pointers.size >= 2) {
+    // Two fingers: the gap between them sets the zoom, their midpoint
+    // carries the world point it started on.
+    const [a, b] = [...pointers.values()];
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    scale = Math.max(0.01, Math.min(40, pinch.scale * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
+    center.x = pinch.wx - (mx - viewW / 2) / scale;
+    center.z = pinch.wz - (my - viewH / 2) / scale;
+    draw();
+  } else if (drag) {
+    center.x = drag.wx - (p.x - drag.cx) / scale;
+    center.z = drag.wz - (p.y - drag.cy) / scale;
+    draw();
+  }
+});
+function endPointer(e) {
+  if (!pointers.delete(e.pointerId)) return;
+  if (pointers.size === 1) {
+    // One finger left of a pinch: carry on panning from where it is.
+    pinch = null;
+    startDrag([...pointers.values()][0]);
+    return;
+  }
+  if (pointers.size) return;
+  pinch = null;
+  drag = null;
+  cv.style.cursor = '';
+  updateTooltip();
+}
+cv.addEventListener('pointerup', endPointer);
+cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { mouse = null; updateTooltip(); } });
+// Middle-click also fires auxclick; swallow it so nothing else reacts.
+cv.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
+
+// WHEEL_ZOOM: zoom per pixel of wheel travel. A mouse notch is ~100 px, so a
+// notch is the 1.15x step this used to take per event whatever the event —
+// which a touchpad, sending dozens of small events per swipe, turned into a
+// zoom far too fast to control. Scaling by the travel makes both feel the
+// same. A pinch on a touchpad arrives as Ctrl+wheel with small deltas, and
+// gets its own, larger rate so a pinch is not sluggish.
+const WHEEL_ZOOM = 0.0014;
+const PINCH_ZOOM = 0.01;
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const p = canvasXY(e);
+  // Firefox can report LINES (deltaMode 1) or pages (2) rather than pixels.
+  const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? viewH : 1);
+  const factor = Math.exp(-px * (e.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM));
+  zoomAt(p.x, p.y, Math.max(0.5, Math.min(2, factor)));
 }, { passive: false });
 
 document.getElementById('prev').onclick = () => { stopPlay(); go(idx - 1); };
@@ -4606,6 +5025,10 @@ document.getElementById('slider').oninput = e => { stopPlay(); go(+e.target.valu
 document.getElementById('togglebubbles').onchange = e => {
   showBubbles = e.target.checked;
   scheduleDraw(); // the overlay is only repainted on a draw; force one now
+};
+document.getElementById('toggleorders').onchange = e => {
+  showOrders = e.target.checked;
+  scheduleDraw();
 };
 document.getElementById('togglehp').onchange = e => {
   showHealthBars = e.target.checked;
@@ -4828,6 +5251,8 @@ async function loadReplay(id) {
   buildCommanderDefs();
   buildDestroyedIndex();
   applyTeamColors();
+  watchedPlayer = null; // a watch is of one game's player
+  orders = null;
   buildCommIndex();
   renderChat();      // after applyTeamColors: rows are coloured by the author's team
   renderChatFilter();
@@ -8889,6 +9314,9 @@ async function init() {
   initResim();   // the queue's "re-simulate this replay" box
   initLavabalanceDialog();   // the Games rows' LOS upload preview
   initCredits();             // the menu's Credits entry
+  initPlayerTable();         // the team card's side folding and player watching
+  initSidePanel();           // the button that hides the right panel
+  initChatFilter();          // the chat card's Players / Spec / Markers switches
   initUpload(); // the dropzone works without the catalog being loaded
   initReplayTabs(); // Replay / Summary on a replay page, and the clip player
   initEmbedClip();  // ?embed=clip: the clip player alone, framed by another site

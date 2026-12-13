@@ -382,13 +382,16 @@
     <canvas id="glcv"></canvas>
     <canvas id="ovcv"></canvas>
     <div id="tooltip"></div>
-    <div id="zoomlabel"></div>
     <!-- The map's view switches, floating in its top-right corner (app.js
          initLayers): what is drawn over the units, and the input hints. A
          popover rather than a sidebar block, so the sidebar is the game and
-         the map keeps its width. Hidden inside the clip window, like the
-         zoom label: the clip is for watching one moment. -->
+         the map keeps its width. Hidden inside the clip window: the clip is
+         for watching one moment. #sideopen brings back the right panel once
+         it has been hidden (app.js initSidePanel). -->
     <div id="layers">
+      <button type="button" id="sideopen" title="Show the panel" aria-label="Show the panel" aria-controls="side">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M12.5 4 V16 M9 8 L7 10 L9 12"/></svg>
+      </button>
       <button type="button" id="layersbtn" aria-expanded="false" aria-controls="layerspanel" title="What is drawn on the map">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3 L17 6.5 L10 10 L3 6.5 Z M3 10 L10 13.5 L17 10 M3 13.5 L10 17 L17 13.5"/></svg>
         Layers
@@ -397,8 +400,9 @@
         <label title="Chat also pops up over the speaker on the map"><input type="checkbox" id="togglebubbles" checked> Chat bubbles</label>
         <label title="A green bar over every damaged unit, when zoomed in"><input type="checkbox" id="togglehp" checked> HP bars</label>
         <label id="shieldlayer" style="display:none" title="The edge of the area each side's shields cover, coloured by charge"><input type="checkbox" id="toggleshields" checked> Shields</label>
+        <label id="orderslayer" title="The watched player's selection and orders, for the last 10 seconds — click a player's name to watch them"><input type="checkbox" id="toggleorders" checked> Player orders</label>
         <label id="fxlayer" style="display:none" title="Long-range shells, missiles, heavy beams and big explosions (re-simulated replays)"><input type="checkbox" id="togglefx" checked> Effects</label>
-        <div class="hint">Scroll to zoom · middle-drag to pan · hover a unit for details.<br>← / → step · Home / End · space play/pause.</div>
+        <div class="hint">Drag to pan · scroll or pinch to zoom · hover a unit for details.<br>← / → step · Home / End · space play/pause.</div>
       </div>
     </div>
     <div id="empty" style="display:none"></div>
@@ -417,6 +421,9 @@
     <div class="clock">
       <b id="s_time">—</b>
       <span class="hint">frame <span id="s_frame">—</span> · <span id="s_units">—</span> units</span>
+      <button type="button" id="sidehide" title="Hide the panel" aria-label="Hide the panel" aria-controls="side">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M12.5 4 V16 M7 8 L9 10 L7 12"/></svg>
+      </button>
     </div>
 
     <!-- BAR's spectator team-comparison rows (see renderTeamStats in app.js).

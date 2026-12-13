@@ -100,6 +100,9 @@ export interface Demo {
   commands: DemoCommand[];
   /** Selection changes per player. */
   selections: Map<number, number[]>;
+  /** The same changes with the units selected, for the viewer's player
+   * orders layer. */
+  selectHistory: Map<number, { f: number; units: number[] }[]>;
   chat: DemoChat[];
   draws: DemoDraw[];
   /** NETMSG_PAUSE: who paused or unpaused, at which frame and wall second
@@ -180,7 +183,7 @@ export function parseDemo(b: Uint8Array): Demo {
     mapName: game.val.get("mapname") ?? "",
     modOptions: Object.fromEntries(game.sub.get("modoptions")?.val ?? []),
     startPos: new Map(),
-    players: [], teams: [], aiTeams: new Map(), commands: [], selections: new Map(), chat: [], draws: [],
+    players: [], teams: [], aiTeams: new Map(), commands: [], selections: new Map(), selectHistory: new Map(), chat: [], draws: [],
     pauses: [], left: [], rejoined: [], teamMsgs: [], shares: [], winners: null, teamStats: null,
   };
   const ais = new Map<number, string>();
@@ -258,6 +261,9 @@ function scanStream(b: Uint8Array, v: DataView, p: number, end: number, demo: De
         for (let i = q + 4; i + 2 <= q + n; i += 2) units.push(v.getInt16(i, true));
         selection.set(player, units);
         sel(player).push(frame);
+        let hist = demo.selectHistory.get(player);
+        if (!hist) demo.selectHistory.set(player, (hist = []));
+        hist.push({ f: frame, units });
         break;
       }
       case NET.command: {
