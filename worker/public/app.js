@@ -2737,10 +2737,8 @@ let showOrders = true;    // the Layers popover's "Player orders" switch
 // orders: the demo's selections and orders by player once read, for the
 // replay `gameId`; state is 'loading', 'ready' or 'failed'.
 let orders = null;        // {gameId, state, byPlayer, lib}
-const SELECT_RING = '#3ddc5a';  // round each selected unit
-const SELECT_BOX = '#9dff9d';   // round the whole selection
-const SELECT_RING_PX = 10;      // ring radius, just outside a unit's icon
-const SELECT_BOX_PAD = 4;       // box clearance outside the rings
+const SELECT_COLOR = '#5dff6e';  // outline round each selected unit
+const SELECT_OUTLINE_PX = 2;     // its thickness outside the icon's edge
 
 function setWatched(id) {
   watchedPlayer = id;
@@ -2778,6 +2776,10 @@ function watchView(u, simFrame) {
   for (let i = 0; i < u.length; i += STRIDE) at.set(u[i + F.ID], i);
   let byDef = null;
   const world = {
+    def: (id) => {
+      const i = at.get(id);
+      return i === undefined ? -1 : u[i + F.DEF];
+    },
     pos: (id) => {
       const i = at.get(id);
       if (i === undefined) return null;
@@ -2805,34 +2807,63 @@ function watchView(u, simFrame) {
 }
 
 // drawSelection marks what the watched player has selected without touching
-// anything else on the map: a green ring round each selected unit and one
-// light-green box round the whole selection, a few px clear of it.
+// anything else on the map: a green outline traced round each selected unit's
+// icon (selectOutline), or a ring where the icon is not loaded yet.
 function drawSelection(view) {
   if (!view.selected.length) return;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   octx.save();
-  octx.strokeStyle = SELECT_RING;
+  octx.strokeStyle = SELECT_COLOR;
   octx.lineWidth = 1.5;
   octx.beginPath();
   for (const id of view.selected) {
     const p = view.world.pos(id);
     if (!p) continue;
     const [x, y] = w2s(p[0], p[1]);
-    if (x < x0) x0 = x;
-    if (y < y0) y0 = y;
-    if (x > x1) x1 = x;
-    if (y > y1) y1 = y;
-    octx.moveTo(x + SELECT_RING_PX, y);
-    octx.arc(x, y, SELECT_RING_PX, 0, Math.PI * 2);
+    const def = view.world.def(id);
+    const px = Math.round(iconPxFor(def));
+    const r = px / 2 + SELECT_OUTLINE_PX;
+    if (x < -r || y < -r || x > viewW + r || y > viewH + r) continue;
+    const info = defIcon.get(def);
+    const sprite = info ? selectOutline(info.p, px) : null;
+    if (sprite) {
+      octx.drawImage(sprite, x - r, y - r, 2 * r, 2 * r);
+    } else {
+      octx.moveTo(x + px / 2 + 2, y);
+      octx.arc(x, y, px / 2 + 2, 0, Math.PI * 2);
+    }
   }
   octx.stroke();
-  if (x0 !== Infinity) {
-    const pad = SELECT_RING_PX + SELECT_BOX_PAD;
-    octx.strokeStyle = SELECT_BOX;
-    octx.lineWidth = 2;
-    octx.strokeRect(x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad);
-  }
   octx.restore();
+}
+
+// selectOutline: an icon's own silhouette grown by SELECT_OUTLINE_PX with the
+// icon cut out of the middle, so what is left hugs the icon's shape. Built at
+// the size it draws (per icon and px, device pixels) and kept: a watch shows the
+// same few kinds of unit at one zoom for a while.
+const selectOutlines = new Map();
+function selectOutline(path, px) {
+  const key = path + '|' + px;
+  let c = selectOutlines.get(key);
+  if (c !== undefined) return c;
+  const img = getImage(path);
+  if (!img || !img.complete || !img.naturalWidth) return null; // not ready: ring this draw
+  const t = SELECT_OUTLINE_PX * DPR, s = px * DPR;
+  const n = Math.ceil(s + 2 * t);
+  c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d');
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * Math.PI * 2;
+    g.drawImage(img, t + Math.cos(a) * t, t + Math.sin(a) * t, s, s);
+  }
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = SELECT_COLOR;
+  g.fillRect(0, 0, n, n);
+  g.globalCompositeOperation = 'destination-out';
+  g.drawImage(img, t, t, s, s);
+  if (selectOutlines.size > 500) selectOutlines.clear();
+  selectOutlines.set(key, c);
+  return c;
 }
 
 // drawOrders draws each unit's standing orders as the engine draws a

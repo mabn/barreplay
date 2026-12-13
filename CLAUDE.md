@@ -3641,9 +3641,11 @@ run dev` in `worker/` plus `pack -upload local`.)
   `src/summary/orders.ts`)**: captures hold no selections or orders, so the
   first watch downloads the game's demo through `/api/bar` and reads them with
   demo.ts (`Demo.selectHistory` keeps each selection's units), via the summary
-  bundle (`loadPlayerOrders`, `ordersAt`). The watched player's selected units
-  get a green ring each and one light-green box round them all (nothing
-  else on the map is dimmed: a fading veil was tried and rejected), and
+  bundle (`loadPlayerOrders`, `ordersAt`). Each unit the watched player has selected
+  gets a green outline traced round its own icon (selectOutline: the icon's
+  silhouette grown 2 px with the icon cut out; nothing else on the map is
+  dimmed — a fading veil and a box round the selection were tried and
+  rejected), and
   their orders are drawn in Recoil's command colours for at most
   ORDER_WINDOW_SEC = 10 s, ending earlier when inferable: a non-Shift order
   replaces the queue, Stop clears it, a reached move/fight point drops what is
