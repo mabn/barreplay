@@ -3637,12 +3637,13 @@ run dev` in `worker/` plus `pack -upload local`.)
   head `defenceCost`), metal and energy stored, units on the map and metal
   lost (destroyed events priced by head `metalCost`, own reclaims left out).
   Build power and metal/energy produced are not recorded in a capture.
-- **PLAYER ORDERS LAYER (`app.js` watchView/drawWatchVeil/drawOrders,
+- **PLAYER ORDERS LAYER (`app.js` watchView/drawSelection/drawOrders,
   `src/summary/orders.ts`)**: captures hold no selections or orders, so the
   first watch downloads the game's demo through `/api/bar` and reads them with
   demo.ts (`Demo.selectHistory` keeps each selection's units), via the summary
-  bundle (`loadPlayerOrders`, `ordersAt`). Everything the watched player does
-  NOT have selected is faded (a veil on the overlay with soft holes), and
+  bundle (`loadPlayerOrders`, `ordersAt`). The watched player's selected units
+  get a green ring each and one light-green box round them all (nothing
+  else on the map is dimmed: a fading veil was tried and rejected), and
   their orders are drawn in Recoil's command colours for at most
   ORDER_WINDOW_SEC = 10 s, ending earlier when inferable: a non-Shift order
   replaces the queue, Stop clears it, a reached move/fight point drops what is

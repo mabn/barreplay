@@ -2737,8 +2737,10 @@ let showOrders = true;    // the Layers popover's "Player orders" switch
 // orders: the demo's selections and orders by player once read, for the
 // replay `gameId`; state is 'loading', 'ready' or 'failed'.
 let orders = null;        // {gameId, state, byPlayer, lib}
-const WATCH_VEIL = 'rgba(8, 4, 6, 0.68)';
-const WATCH_HOLE_PX = 16;  // radius kept clear round each selected unit
+const SELECT_RING = '#3ddc5a';  // round each selected unit
+const SELECT_BOX = '#9dff9d';   // round the whole selection
+const SELECT_RING_PX = 10;      // ring radius, just outside a unit's icon
+const SELECT_BOX_PAD = 4;       // box clearance outside the rings
 
 function setWatched(id) {
   watchedPlayer = id;
@@ -2802,25 +2804,33 @@ function watchView(u, simFrame) {
   return view;
 }
 
-// drawWatchVeil fades the whole map except round the selected units. It is
-// the first thing on the overlay, so marks, bubbles and orders sit over it.
-function drawWatchVeil(view) {
+// drawSelection marks what the watched player has selected without touching
+// anything else on the map: a green ring round each selected unit and one
+// light-green box round the whole selection, a few px clear of it.
+function drawSelection(view) {
   if (!view.selected.length) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   octx.save();
-  octx.fillStyle = WATCH_VEIL;
-  octx.fillRect(0, 0, viewW, viewH);
-  octx.globalCompositeOperation = 'destination-out';
+  octx.strokeStyle = SELECT_RING;
+  octx.lineWidth = 1.5;
+  octx.beginPath();
   for (const id of view.selected) {
     const p = view.world.pos(id);
+    if (!p) continue;
     const [x, y] = w2s(p[0], p[1]);
-    if (x < -WATCH_HOLE_PX || y < -WATCH_HOLE_PX || x > viewW + WATCH_HOLE_PX || y > viewH + WATCH_HOLE_PX) continue;
-    const g = octx.createRadialGradient(x, y, WATCH_HOLE_PX * 0.55, x, y, WATCH_HOLE_PX);
-    g.addColorStop(0, 'rgba(0,0,0,1)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    octx.fillStyle = g;
-    octx.beginPath();
-    octx.arc(x, y, WATCH_HOLE_PX, 0, Math.PI * 2);
-    octx.fill();
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+    octx.moveTo(x + SELECT_RING_PX, y);
+    octx.arc(x, y, SELECT_RING_PX, 0, Math.PI * 2);
+  }
+  octx.stroke();
+  if (x0 !== Infinity) {
+    const pad = SELECT_RING_PX + SELECT_BOX_PAD;
+    octx.strokeStyle = SELECT_BOX;
+    octx.lineWidth = 2;
+    octx.strokeRect(x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad);
   }
   octx.restore();
 }
@@ -2905,7 +2915,7 @@ function drawOverlay(u) {
   // frame, which at 1x is a visible stutter rather than a fade.
   const simFrame = frameNumAt(idx) + renderFrac * ((data && data.sampleEvery) || 30);
   const watch = watchView(u, simFrame);
-  if (watch) drawWatchVeil(watch);
+  if (watch) drawSelection(watch);
   if (marks.length) drawMarks(simFrame);
   if (clip && clip.focus.path) drawClipPath(clip.focus.path, simFrame);
   if (!u) { drawEffects(octx, simFrame, null); return; }
