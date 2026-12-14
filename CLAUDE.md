@@ -3659,7 +3659,11 @@ run dev` in `worker/` plus `pack -upload local`.)
 - **Hiding the right panel**: #sidehide in the clock row, #sideopen beside the
   Layers button (`initSidePanel`, localStorage `barreplay.sidehidden`). On a
   phone (style.css media query = app.js PHONE_MQ) the menu column goes, the
-  panel starts hidden and opens OVER the map as a drawer.
+  panel starts hidden and opens OVER the map as a drawer. The header goes too:
+  the way back is #mapback, a pill in the map's top-left corner carrying the
+  map's name. The playback strip shrinks in steps (style.css, --strip-h the
+  timeline's height): shorter under 800px of height, compact on a phone, and
+  under 700px wide in two rows, the timeline across the whole width on top.
 - **Team statistics bar (`app.js` `renderTeamStats`, on the team card under
   the clock and above the player table, ruled off from it — these rows are
   about the two SIDES, the table about the players)**:

@@ -4586,6 +4586,7 @@ function renderReplayTitle() {
   el.innerHTML = `<b class="maptitle">${escapeHtml(data.mapName || data.gameId || 'Replay')}</b>` +
     `<span class="facts">${facts.filter(Boolean).map(escapeHtml).join(' · ')}</span>`;
   el.title = data.gameId ? 'Game ' + data.gameId : '';
+  document.getElementById('mapbacktitle').textContent = data.mapName || 'Replays';
 }
 
 // collapsedAllies: the sides whose players are folded under their side row
@@ -9374,7 +9375,7 @@ async function init() {
   // header's Replays back link, return to the replay list without a page
   // reload. Modified clicks keep the browser's new-tab meaning, as on the
   // menu's tabs.
-  for (const id of ['homelink', 'raillogo', 'backlink']) {
+  for (const id of ['homelink', 'raillogo', 'backlink', 'mapback']) {
     document.getElementById(id).onclick = (e) => {
       if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
