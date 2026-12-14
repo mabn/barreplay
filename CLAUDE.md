@@ -3663,7 +3663,7 @@ run dev` in `worker/` plus `pack -upload local`.)
   the way back is #mapback, a pill in the map's top-left corner carrying the
   map's name. The playback strip shrinks in steps (style.css, --strip-h the
   timeline's height): shorter under 800px of height, compact on a phone, and
-  under 700px wide in two rows, the timeline across the whole width on top.
+  under 700px wide in two rows, the timeline across the whole width on top. The page is 100dvh tall, not 100vh: on a phone 100vh is the viewport with the browser's toolbars hidden, which put the strip under the toolbar (tests/layout.test.ts).
 - **Team statistics bar (`app.js` `renderTeamStats`, on the team card under
   the clock and above the player table, ruled off from it — these rows are
   about the two SIDES, the table about the players)**:

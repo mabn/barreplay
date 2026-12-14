@@ -50,7 +50,11 @@ body {
   background: radial-gradient(70% 70% at 50% 0%, var(--glow), var(--bg)) no-repeat, var(--bg);
   color: var(--text);
   overflow: hidden;
-  display: flex; flex-direction: column; height: 100vh;
+  /* dvh, not vh: on a phone 100vh is the viewport with the browser's
+     toolbars HIDDEN, and this page never scrolls them away, so the bottom
+     of the page (the playback strip) sat under the toolbar. 100vh stays as
+     the fallback for browsers without dynamic viewport units. */
+  display: flex; flex-direction: column; height: 100vh; height: 100dvh;
 }
 header {
   padding: 8px 16px;
@@ -1365,7 +1369,7 @@ body.replay-page.no-replay #wrap { grid-column: 2 / -1; grid-row: 2 / -1; }
   }
   /* The drawer scrolls as a whole, so neither card shrinks to fit. */
   body.replay-page #teamcard { flex: none; overflow: visible; }
-  body.replay-page #chatwrap { flex: none; height: 60vh; min-height: 200px; }
+  body.replay-page #chatwrap { flex: none; height: 60vh; height: 60dvh; min-height: 200px; }
 }
 
 /* A narrow screen: the timeline gets a row of its own, the whole width. */
