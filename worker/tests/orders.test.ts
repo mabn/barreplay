@@ -96,3 +96,12 @@ test('the selection is the last change, minus units no longer on the map; AI ord
   assert.deepEqual(ordersAt(po, 60, w).selected, [2, 3]);
   assert.equal(ordersAt(po, 20, w).units.length, 0);
 });
+
+test('only an area order has a radius: a fight or move line drag is not one', () => {
+  const po = playerOrders(demoOf([
+    { f: 10, id: CMD.fight, params: [1000, 0, 1000, 3000, 0, 1200], units: [7] },
+    { f: 10, id: CMD.move, params: [1000, 0, 1000, 2500], units: [8] },
+  ])).get(1);
+  const v = ordersAt(po, 20, world({ 7: [0, 0], 8: [0, 0] }));
+  for (const u of v.units) assert.equal(u.orders[0].r, undefined, `unit ${u.unit}`);
+});

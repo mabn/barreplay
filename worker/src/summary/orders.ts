@@ -133,6 +133,8 @@ export function playerOrders(demo: Demo): Map<number, PlayerOrders> {
   return out;
 }
 
+const NO_AREA = new Set(["move", "fight", "patrol", "guard"]);
+
 function toOrder(f: number, id: number, params: number[]): Order | null {
   if (id < 0) {
     // Build: x, y, z, facing. A build order with no point is a factory's.
@@ -144,7 +146,10 @@ function toOrder(f: number, id: number, params: number[]): Order | null {
   if (params.length === 1) return { f, kind, target: params[0] };
   if (params.length >= 3) {
     const o: Order = { f, kind, x: params[0], z: params[2] };
-    if (params.length >= 4 && params[3] > 0) o.r = params[3];
+    // An area order is exactly x, y, z, radius. Move, fight and patrol have
+    // no area: their longer forms (a line drag sends 6 numbers, the second
+    // point) would otherwise read as a radius thousands of elmos wide.
+    if (params.length === 4 && params[3] > 0 && !NO_AREA.has(kind)) o.r = params[3];
     return o;
   }
   return null;
