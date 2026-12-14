@@ -164,7 +164,9 @@ test('chat log shows only sent lines and sticks to the bottom', () => {
   });
   const document = { getElementById: (id: string) => id === 'chat' ? box : { style: {} }, createElement: mkRow };
 
-  let chatLines: any[] = [], chatBuilt = false, chatCursor = -1, chatStick = true;
+  let chatLines: any[] = [], chatRows: any[] = [], chatBuilt = false, chatCursor = -1, chatStick = true;
+  const marks: any[] = [];
+  const panTo = () => {};
   const data = { sampleEvery: 30 };
   const escapeHtml = (s: any) => String(s), fmtTime = (s: number) => String(s | 0);
   const commColor = () => '#fff', commName = () => 'p', go = () => {};
@@ -173,7 +175,7 @@ test('chat log shows only sent lines and sticks to the bottom', () => {
   const api = eval(`(function(){
     ${extract('renderChat')}
     ${extract('updateChat')}
-    ${extract('chatIn')}
+    ${extract('chatBySpec')}
     return { renderChat, updateChat, setChat: c => { chatLines = c; },
       stick: () => chatStick,
       shown: () => box.children.filter(r => !r.hidden).length,
@@ -206,25 +208,23 @@ test('chat log shows only sent lines and sticks to the bottom', () => {
   assert.ok(CHAT_STICK_SLACK >= 0);
 });
 
-// The chat card's filters: "Spec" is what spectators SAID, on whatever channel
-// — most of it goes to everyone, so a filter on the spectator channel alone
-// would hide nearly all of their talk.
-test('the chat filters keep the team channel and everything spectators said', () => {
-  const start = APP.indexOf('function chatIn(');
+// The chat card's switches: "Spec" is what spectators SAID, on whatever
+// channel — most of it goes to everyone, so a switch on the spectator channel
+// alone would leave nearly all of their talk in the Players rows.
+test('spectator talk is anything a spectator said, on any channel', () => {
+  const start = APP.indexOf('function chatBySpec(');
   let depth = 0, src = '';
   for (let j = APP.indexOf('{', start); j < APP.length; j++) {
     if (APP[j] === '{') depth++;
     else if (APP[j] === '}' && --depth === 0) { src = APP.slice(start, j + 1); break; }
   }
   const commTeamOf = new Map([[1, 0], [2, -1]]); // player 1 plays, player 2 spectates
-  const chatIn = eval(`(function(){ ${src} return chatIn; })()`);
+  const chatBySpec = eval(`(function(){ ${src} return chatBySpec; })()`);
   const said = (p: number, d: string) => ({ p, d });
-  assert.equal(chatIn(said(1, 'ally'), 'ally'), true);
-  assert.equal(chatIn(said(1, 'all'), 'ally'), false, 'public chat is not the team channel');
-  assert.equal(chatIn(said(2, 'all'), 'spec'), true, "a spectator's public message is spectator talk");
-  assert.equal(chatIn(said(2, 'spec'), 'spec'), true);
-  assert.equal(chatIn(said(1, 'all'), 'spec'), false, "a player's is not");
-  for (const c of [said(1, 'ally'), said(2, 'all'), said(1, 'lobby')]) assert.equal(chatIn(c, 'all'), true, 'All is everything');
+  assert.equal(chatBySpec(said(2, 'all')), true, "a spectator's public message is spectator talk");
+  assert.equal(chatBySpec(said(2, 'spec')), true);
+  assert.equal(chatBySpec(said(1, 'all')), false, "a player's is not");
+  assert.equal(chatBySpec(said(1, 'ally')), false);
 });
 
 // The timeline strip's army lead, and the side names it and the player table
@@ -720,6 +720,7 @@ test('the catalog is fetched for the list view, not for a direct replay link', a
     // test counts.
     const initHomeNav = () => {}, initQueue = () => {}, initResim = () => {}, applyHomeTab = () => {};
     const initLavabalanceDialog = () => {}, initCredits = () => {};
+    const initPlayerTable = () => {}, initSidePanel = () => {}, initChatFilter = () => {};
     // The admin probe (GET /api/admin/me) is one fetch of its own at boot;
     // stubbed here because this test counts only what the TABLE needs.
     const probeAdmin = async () => {};

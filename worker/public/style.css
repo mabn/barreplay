@@ -112,7 +112,7 @@ body.replay-page #bottombar {
   padding: 3px 6px; margin: 0 6px 0 2px; border-radius: 999px; font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-#timeline { flex: 1; min-width: 120px; position: relative; height: 56px; }
+#timeline { flex: 1; min-width: 120px; position: relative; height: var(--strip-h, 56px); }
 #stripcv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 /* Downloaded ranges along the graph's foot (app.js updateBuffBar: bright =
    fully loaded chunk, dim = keyframe only), inset like the slider's ends. */
@@ -128,16 +128,16 @@ body.replay-page #bottombar {
   background: transparent; cursor: pointer;
 }
 #timeline #slider:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-#timeline #slider::-webkit-slider-runnable-track { height: 56px; background: transparent; }
-#timeline #slider::-moz-range-track { height: 56px; background: transparent; }
+#timeline #slider::-webkit-slider-runnable-track { height: var(--strip-h, 56px); background: transparent; }
+#timeline #slider::-moz-range-track { height: var(--strip-h, 56px); background: transparent; }
 #timeline #slider::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none; width: 14px; height: 56px; border: none;
+  -webkit-appearance: none; appearance: none; width: 14px; height: var(--strip-h, 56px); border: none;
   background:
     radial-gradient(circle at 50% 50%, var(--accent) 0 5px, var(--panel) 5.5px 7px, transparent 7.5px),
     linear-gradient(var(--accent), var(--accent)) 50% 0 / 2px 100% no-repeat;
 }
 #timeline #slider::-moz-range-thumb {
-  width: 14px; height: 56px; border: none; border-radius: 0;
+  width: 14px; height: var(--strip-h, 56px); border: none; border-radius: 0;
   background:
     radial-gradient(circle at 50% 50%, var(--accent) 0 5px, var(--panel) 5.5px 7px, transparent 7.5px),
     linear-gradient(var(--accent), var(--accent)) 50% 0 / 2px 100% no-repeat;
@@ -381,7 +381,6 @@ body.clip-dragging #clip canvas { pointer-events: none; }
 #clipplay { min-width: 34px; }
 #clipbody { flex: 1; min-height: 0; display: flex; }
 #clipbody #wrap { display: flex; flex: 1; min-width: 0; }
-#clipbody #zoomlabel { display: none; }
 /* The moment the clip is about, marked on its timeline, so the lead-in reads
    as a few seconds' wait for it. The slider's ends are a thumb's half-width
    in from the box (--thumb), which is where its 0 and 1 sit. */
@@ -846,6 +845,8 @@ pre.sizereport {
    right, mostly black. */
 #left { flex: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 canvas { display: block; width: 100%; height: 100%; background: transparent; cursor: crosshair; }
+/* The map takes every touch itself: one finger pans, two pinch (app.js). */
+#cv { touch-action: none; }
 /* WebGL icon overlay: sits on the 2D base canvas; input goes to #cv below. */
 #glcv { position: absolute; left: 0; top: 0; background: transparent; pointer-events: none; }
 #ovcv { position: absolute; left: 0; top: 0; background: transparent; pointer-events: none; }
@@ -893,6 +894,17 @@ canvas { display: block; width: 100%; height: 100%; background: transparent; cur
   padding-bottom: 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line-soft);
 }
 .tsrow { display: flex; align-items: center; gap: 6px; }
+/* "All metrics": a quiet switch under the three rows, its triangle the size
+   of a letter like the side rows' fold switch. */
+.tsmore {
+  all: unset; cursor: pointer; align-self: flex-start; margin: 3px 0 0 32px;
+  display: flex; align-items: center; gap: 5px;
+  color: var(--muted); font-size: 11px; line-height: 1.3;
+}
+.tsmore:hover { color: var(--text); }
+.tsmore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.tsmore .tri { width: .9em; height: .9em; fill: currentColor; transform: rotate(-90deg); transition: transform .12s; }
+.tsmore[aria-expanded="true"] .tri { transform: none; }
 /* Same slot and muted tone as the player rows' OS column, so the metric names
    line up with the column of numbers beneath them. */
 .tslabel {
@@ -948,10 +960,35 @@ canvas { display: block; width: 100%; height: 100%; background: transparent; cur
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px;
   font-size: 12px; line-height: 1.3;
 }
-/* The spectators: one quiet line at the table's foot, every name in its
-   tooltip. */
-#players .specs { margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#players .specs b { color: var(--muted); font-weight: 600; }
+/* The side's name is its fold switch: a triangle as tall as a capital,
+   pointing down while the side is open and right while it is folded. */
+.sidetoggle {
+  all: unset; cursor: pointer; display: flex; align-items: center; gap: 5px;
+}
+.sidetoggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.sidetoggle .tri { flex: 0 0 auto; width: .9em; height: .9em; fill: currentColor; transition: transform .12s; }
+.pside.folded .tri { transform: rotate(-90deg); }
+.pside .pcres { font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pside .pcres.metal { color: #cfd6dd; }
+.pside .pcres.energy { color: #e3c34a; }
+/* Stored metal: the OS column's reading once the game is under way. */
+.prow .os.stored { color: #cfd6dd; }
+/* A player's name is the switch that watches them; the eye shows while the
+   row is hovered and stays on the one watched row, which is also tinted in
+   the player's colour. */
+.prow button.pname { all: unset; display: block; cursor: pointer; flex: 1; min-width: 0; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow button.pname:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.prow .eye { display: none; width: 13px; height: 9px; margin-right: 4px; vertical-align: -1px;
+  fill: none; stroke: currentColor; stroke-width: 1.4; }
+.prow .eye circle { fill: currentColor; stroke: none; }
+.prow:hover .eye, .prow.watched .eye { display: inline-block; }
+.prow.orders-loading .eye { animation: eyepulse 1s ease-in-out infinite; }
+.prow.orders-failed .eye { opacity: .4; }
+@keyframes eyepulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .prow.orders-loading .eye { animation: none; } }
+.prow.watched { background: color-mix(in srgb, var(--c) 24%, transparent);
+  box-shadow: inset 3px 0 0 var(--c); border-radius: 4px; }
 /* rank badge: BAR's chevron/star icon (served from /ranks/), constant-size slot
    so names align whether or not a player has a rank. */
 .prow .rank {
@@ -1017,17 +1054,29 @@ span.rank { width: 18px; } /* empty placeholder keeps the column when no icon */
 #tooltip .shbar { flex: 1; min-width: 50px; height: 5px; background: var(--raised); border-radius: 3px; overflow: hidden; }
 #tooltip .shbar > i { display: block; height: 100%; }
 
-#zoomlabel {
-  position: absolute; left: 10px; bottom: 8px; pointer-events: none;
-  background: var(--float); border: 1px solid var(--line); border-radius: 999px;
-  padding: 3px 10px; font-size: 11px; color: var(--muted);
-  font-variant-numeric: tabular-nums; z-index: 5;
-}
 
 /* ---- the map's Layers popover (index.html #layers) ----
    The handful of view toggles that earn a control rather than a constant at
    the top of app.js, floating in the map's top-right corner. */
-#layers { position: absolute; top: 10px; right: 10px; z-index: 6; }
+#layers { position: absolute; top: 10px; right: 10px; z-index: 6; display: flex; gap: 6px; }
+
+/* ---- hiding the right panel (app.js initSidePanel) ----
+   #sidehide sits in the clock row; once the panel is hidden, #sideopen beside
+   the Layers button brings it back. The map takes the freed column. */
+#sidehide, #sideopen {
+  display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 8px;
+  color: var(--muted); background: transparent; border: 1px solid transparent;
+}
+#sidehide { margin-left: auto; width: 28px; height: 28px; align-self: center; }
+#sideopen { display: none; width: 30px; height: 28px; background: var(--float); border-color: var(--line); border-radius: 999px; }
+#sidehide:hover, #sideopen:hover { color: var(--text); border-color: var(--line-hi); }
+#sidehide svg, #sideopen svg {
+  width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linejoin: round; stroke-linecap: round;
+}
+body.side-hidden #side { display: none; }
+body.side-hidden #sideopen { display: flex; }
+#clipbody #sideopen { display: none; }
 #layersbtn {
   display: flex; align-items: center; gap: 6px; padding: 5px 11px 5px 9px; border-radius: 999px;
   font-size: 12px; color: var(--muted); background: var(--float); border-color: var(--line);
@@ -1059,7 +1108,11 @@ span.rank { width: 18px; } /* empty placeholder keeps the column when no icon */
 }
 /* The filter (app.js setChatFilter): the box carries the one it applies, and
    the rows it does not keep drop out. */
-#chat.only-ally .chatrow:not(.ally), #chat.only-spec .chatrow:not(.byspec) { display: none; }
+/* The switches (app.js applyChatShown): a marker by a spectator goes with
+   either of its kinds switched off. */
+#chat.no-players .chatrow.byplayer:not(.marker), #chat.no-spec .chatrow.byspec,
+#chat.no-markers .chatrow.marker { display: none; }
+.chatrow .pin { width: 8px; height: 11px; margin-right: 4px; vertical-align: -1px; fill: var(--accent); }
 .pills { display: flex; gap: 4px; }
 .pills button {
   padding: 2px 9px; border-radius: 999px; font-size: 11px;
@@ -1270,5 +1323,71 @@ body.admin-mode #filters .admin { display: inline-block; }
 
 /* ...and with nothing to play, none of the playback chrome around it. */
 body.no-replay #bottombar, body.no-replay #side, body.no-replay #replaytabs,
-body.no-replay #layers, body.no-replay #zoomlabel { display: none !important; }
+body.no-replay #layers { display: none !important; }
 body.replay-page.no-replay #wrap { grid-column: 2 / -1; grid-row: 2 / -1; }
+
+/* ---- a phone (held sideways, or any narrow screen) ----
+   The map is the screen: no menu column, a slim header, and the right panel
+   opens OVER the map as a drawer from its button (app.js initSidePanel, which
+   starts it hidden here). One finger pans and two pinch (app.js pointers).
+   Must match app.js PHONE_MQ. */
+/* The playback strip shrinks in steps with the screen (progressive, not one
+   phone switch): shorter on a short window, then compact and one row on a
+   phone held sideways, then two rows on a narrow one — the timeline across
+   the whole width on top, the buttons and the clock under it — since there
+   the controls left the timeline a third of the row. --strip-h is the
+   timeline's height (app.js drawStrip reads the canvas's own size). */
+@media (max-height: 800px) {
+  body.replay-page #bottombar { --strip-h: 46px; margin: 2px 10px 8px; padding: 6px 12px 6px 8px; }
+  #play { width: 38px; height: 38px; }
+}
+@media (max-height: 500px) and (orientation: landscape), (max-width: 700px) {
+  body.replay-page { grid-template-columns: 0 minmax(0, 1fr) 0; }
+  body.replay-page #rail { display: none; }
+  /* No header: the map gets its height, and the way back is the pill over
+     the map's corner (#mapback), carrying the map's name. */
+  body.replay-page header { display: none; }
+  body.replay-page #mapback { display: inline-flex; }
+  body.replay-page #bottombar {
+    --strip-h: 38px; gap: 2px; margin: 0 6px 6px; padding: 4px 10px 4px 6px; border-radius: 10px;
+  }
+  #play { width: 32px; height: 32px; margin-right: 2px; }
+  #play svg { width: 16px; height: 16px; }
+  .stepbtn { width: 26px; height: 26px; }
+  #speed { margin: 0 4px 0 0; }
+  .timelabel { min-width: 0; margin-left: 6px; }
+  #timelabel { font-size: 14px; }
+  body.replay-page #side {
+    position: fixed; z-index: 50; top: 0; right: 0; bottom: 0;
+    width: min(352px, 75vw); padding: 8px; overflow-y: auto;
+    background: #170d10; border-left: 1px solid var(--line-hi);
+    box-shadow: -12px 0 28px rgba(0, 0, 0, .5);
+  }
+  /* The drawer scrolls as a whole, so neither card shrinks to fit. */
+  body.replay-page #teamcard { flex: none; overflow: visible; }
+  body.replay-page #chatwrap { flex: none; height: 60vh; min-height: 200px; }
+}
+
+/* A narrow screen: the timeline gets a row of its own, the whole width. */
+@media (max-width: 700px) {
+  body.replay-page #bottombar { flex-wrap: wrap; row-gap: 0; --strip-h: 40px; }
+  body.replay-page #timeline { order: -1; flex: 1 0 100%; min-width: 0; }
+  body.replay-page .timelabel { margin-left: auto; }
+}
+
+/* The way back to the list on a phone, where the header is gone: a pill in
+   the map's top-left corner with the map's name (app.js renderReplayTitle). */
+#mapback {
+  display: none; position: absolute; top: 10px; left: 10px; z-index: 6;
+  align-items: center; gap: 4px; max-width: calc(100% - 150px); height: 28px; padding: 0 11px 0 6px;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--float);
+  color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap;
+}
+#mapback span { overflow: hidden; text-overflow: ellipsis; }
+#mapback:hover { border-color: var(--line-hi); }
+#mapback:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#mapback svg {
+  flex: none; width: 15px; height: 15px; fill: none; stroke: var(--muted);
+  stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round;
+}
+#clipbody #mapback { display: none; }

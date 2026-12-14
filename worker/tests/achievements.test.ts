@@ -83,6 +83,7 @@ test("orders, chat, winners and the end-of-game totals come out of the stream", 
   assert.equal(d.commands.length, 2);
   assert.deepEqual(d.commands.map((c) => [c.f, c.id, c.ai]), [[90, -MEX, undefined], [100, -MEX, undefined]]);
   assert.deepEqual(d.commands[0].units, [5]);
+  assert.deepEqual(d.selectHistory.get(0), [{ f: 90, units: [5] }], "the selection with its units, for the orders layer");
   assert.deepEqual(d.chat.map((c) => [c.f, c.player, c.dest, c.text]), [[100, 0, "all", "gg"]]);
   assert.deepEqual(d.winners, [0]);
   assert.equal(d.teamStats?.get(2)?.metalProduced, 3000);
