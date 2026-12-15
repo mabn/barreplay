@@ -3656,12 +3656,16 @@ run dev` in `worker/` plus `pack -upload local`.)
   pinch-zoom (pointer events, `pointers`); the wheel zooms by its travel
   (WHEEL_ZOOM per px, so a mouse notch is ~1.15x and a touchpad swipe is
   gentle; Ctrl+wheel, a touchpad pinch, uses PINCH_ZOOM). No zoom readout.
-- **Hiding the right panel**: #sidehide in the clock row, #sideopen beside the
-  Layers button (`initSidePanel`, localStorage `barreplay.sidehidden`). On a
+- **Hiding the right panel**: #sidehide in the clock row; #sideopen is
+  position: fixed on the SAME SPOT, so the toggle never moves when used
+  (Marcin's ask), with the Layers button 14px left of it (`initSidePanel`,
+  localStorage `barreplay.sidehidden`). On a
   phone (style.css media query = app.js PHONE_MQ) the menu column goes, the
   panel starts hidden and opens OVER the map as a drawer. The header goes too:
-  the way back is #mapback, a pill in the map's top-left corner carrying the
-  map's name. The playback strip shrinks in steps (style.css, --strip-h the
+  the map's top-left corner (#mapnav) carries #mapback, a pill with the map's
+  name back to the list, and #mapsummary, the way to the Summary tab; on the
+  summary #summaryback returns to the replay (the left menu's sub menu is gone
+  there). The playback strip shrinks in steps (style.css, --strip-h the
   timeline's height): shorter under 800px of height, compact on a phone, and
   under 700px wide in two rows, the timeline across the whole width on top. The page is 100dvh tall, not 100vh: on a phone 100vh is the viewport with the browser's toolbars hidden, which put the strip under the toolbar (tests/layout.test.ts).
 - **Team statistics bar (`app.js` `renderTeamStats`, on the team card under

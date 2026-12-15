@@ -1065,14 +1065,20 @@ span.rank { width: 18px; } /* empty placeholder keeps the column when no icon */
 #layers { position: absolute; top: 10px; right: 10px; z-index: 6; display: flex; gap: 6px; }
 
 /* ---- hiding the right panel (app.js initSidePanel) ----
-   #sidehide sits in the clock row; once the panel is hidden, #sideopen beside
-   the Layers button brings it back. The map takes the freed column. */
+   #sidehide sits in the clock row; once the panel is hidden, #sideopen brings
+   it back from the SAME SPOT on the screen (fixed, so the toggle never moves:
+   Marcin's ask), with the Layers button moved left to keep 14px clear of it.
+   The map takes the freed column. Phones have their own spot (below). */
 #sidehide, #sideopen {
   display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 8px;
   color: var(--muted); background: transparent; border: 1px solid transparent;
 }
 #sidehide { margin-left: auto; width: 28px; height: 28px; align-self: center; }
-#sideopen { display: none; width: 30px; height: 28px; background: var(--float); border-color: var(--line); border-radius: 999px; }
+#sideopen {
+  display: none; position: fixed; top: 21px; right: 23px; z-index: 6;
+  width: 28px; height: 28px; background: var(--float); border-color: var(--line);
+}
+body.side-hidden #layers { right: 65px; }
 #sidehide:hover, #sideopen:hover { color: var(--text); border-color: var(--line-hi); }
 #sidehide svg, #sideopen svg {
   width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5;
@@ -1351,7 +1357,15 @@ body.replay-page.no-replay #wrap { grid-column: 2 / -1; grid-row: 2 / -1; }
   /* No header: the map gets its height, and the way back is the pill over
      the map's corner (#mapback), carrying the map's name. */
   body.replay-page header { display: none; }
-  body.replay-page #mapback { display: inline-flex; }
+  body.replay-page #mapnav { display: flex; }
+  /* The drawer's hide button is 19px down and 21px in: the pills line up
+     with it, and #sideopen takes its place. */
+  body.replay-page #mapnav, body.replay-page #layers, body.replay-page #summaryback { top: 19px; }
+  #sideopen { top: 19px; right: 21px; }
+  body.side-hidden #layers { right: 63px; }
+  body.replay-page #mapnav { max-width: calc(100% - 160px); }
+  body.replay-page.summary-tab #summaryback { display: inline-flex; }
+  body.replay-page.summary-tab #summary { padding-top: 57px; }
   body.replay-page #bottombar {
     --strip-h: 38px; gap: 2px; margin: 0 6px 6px; padding: 4px 10px 4px 6px; border-radius: 10px;
   }
@@ -1379,19 +1393,27 @@ body.replay-page.no-replay #wrap { grid-column: 2 / -1; grid-row: 2 / -1; }
   body.replay-page .timelabel { margin-left: auto; }
 }
 
-/* The way back to the list on a phone, where the header is gone: a pill in
-   the map's top-left corner with the map's name (app.js renderReplayTitle). */
-#mapback {
+/* On a phone, where the header and the left menu are gone, pills in the
+   map's top-left corner: the way back to the list, carrying the map's name
+   (app.js renderReplayTitle), and the way to the summary. On the summary,
+   #summaryback in the same corner returns to the replay. */
+#mapnav {
   display: none; position: absolute; top: 10px; left: 10px; z-index: 6;
-  align-items: center; gap: 4px; max-width: calc(100% - 150px); height: 28px; padding: 0 11px 0 6px;
+  gap: 8px; max-width: calc(100% - 150px);
+}
+#mapback, #mapsummary, #summaryback {
+  display: inline-flex; min-width: 0;
+  align-items: center; gap: 4px; height: 28px; padding: 0 11px 0 6px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--float);
   color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap;
 }
+#mapsummary { flex: none; padding-left: 8px; }
+#summaryback { display: none; position: fixed; top: 10px; left: 10px; z-index: 6; }
 #mapback span { overflow: hidden; text-overflow: ellipsis; }
-#mapback:hover { border-color: var(--line-hi); }
-#mapback:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#mapback svg {
+#mapback:hover, #mapsummary:hover, #summaryback:hover { border-color: var(--line-hi); }
+#mapback:focus-visible, #mapsummary:focus-visible, #summaryback:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#mapback svg, #mapsummary svg, #summaryback svg {
   flex: none; width: 15px; height: 15px; fill: none; stroke: var(--muted);
   stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round;
 }
-#clipbody #mapback { display: none; }
+#clipbody #mapnav { display: none; }
