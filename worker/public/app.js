@@ -8822,6 +8822,8 @@ function applyReplayTab() {
     else a.removeAttribute('aria-current');
     a.href = replayTabHref(a.dataset.rtab);
   }
+  // The phone's own pills (index.html #mapnav, #summaryback) link the same way.
+  for (const a of document.querySelectorAll('#mapsummary, #summaryback')) a.href = replayTabHref(a.dataset.rtab);
   if (tab === 'summary') {
     summarySeen();
     stopPlay();
@@ -9302,7 +9304,7 @@ function initEmbedClip() {
 }
 
 function initReplayTabs() {
-  for (const a of document.querySelectorAll('#replaytabs a')) {
+  for (const a of document.querySelectorAll('#replaytabs a, #mapsummary, #summaryback')) {
     a.onclick = (e) => {
       // Modified clicks (ctrl/cmd/shift) keep the browser's new-tab/window
       // meaning; a middle-click never reaches here (it is an auxclick).

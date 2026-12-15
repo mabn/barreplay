@@ -382,21 +382,26 @@
     <canvas id="glcv"></canvas>
     <canvas id="ovcv"></canvas>
     <div id="tooltip"></div>
-    <!-- The way back to the list on a phone, which has no header (style.css). -->
-    <a href="/" id="mapback" title="Back to all replays"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4 L6 10 L12 16"/></svg><span id="mapbacktitle">Replays</span></a>
+    <!-- A phone has no header and no left menu (style.css): these pills are
+         the way back to the list and over to the game summary. -->
+    <div id="mapnav">
+      <a href="/" id="mapback" title="Back to all replays"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4 L6 10 L12 16"/></svg><span id="mapbacktitle">Replays</span></a>
+      <a href="" id="mapsummary" data-rtab="summary" title="The game summary"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 V10 M8 16 V5 M12 16 V11 M16 16 V7"/></svg><span>Summary</span></a>
+    </div>
     <!-- The map's view switches, floating in its top-right corner (app.js
          initLayers): what is drawn over the units, and the input hints. A
          popover rather than a sidebar block, so the sidebar is the game and
          the map keeps its width. Hidden inside the clip window: the clip is
-         for watching one moment. #sideopen brings back the right panel once
+         for watching one moment. #sideopen, rightmost so it sits where the
+         panel's own hide button does, brings back the right panel once
          it has been hidden (app.js initSidePanel). -->
     <div id="layers">
-      <button type="button" id="sideopen" title="Show the panel" aria-label="Show the panel" aria-controls="side">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M12.5 4 V16 M9 8 L7 10 L9 12"/></svg>
-      </button>
       <button type="button" id="layersbtn" aria-expanded="false" aria-controls="layerspanel" title="What is drawn on the map">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3 L17 6.5 L10 10 L3 6.5 Z M3 10 L10 13.5 L17 10 M3 13.5 L10 17 L17 13.5"/></svg>
         Layers
+      </button>
+      <button type="button" id="sideopen" title="Show the panel" aria-label="Show the panel" aria-controls="side">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M12.5 4 V16 M9 8 L7 10 L9 12"/></svg>
       </button>
       <div id="layerspanel" hidden>
         <label title="Chat also pops up over the speaker on the map"><input type="checkbox" id="togglebubbles" checked> Chat bubbles</label>
@@ -455,6 +460,8 @@
 
 <!-- The Summary tab's pane: filled by the src/summary library's
      mountSummary, or one line saying why there is nothing to show. -->
+<!-- The way back from the summary on a phone, which has no left menu. -->
+<a href="" id="summaryback" data-rtab="replay" title="Back to the replay"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4 L6 10 L12 16"/></svg><span>Replay</span></a>
 <div id="summary" style="display:none"></div>
 
 <!-- The summary's map window and clip player (openClip in app.js): on the
